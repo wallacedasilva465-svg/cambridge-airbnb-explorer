@@ -11,14 +11,68 @@ to estimate the yearly revenue and the percentage of nightly occupancy required 
 the user's set annual costs.
 """
 # Run with streamlit run app.py
+
+#[DEPLOY]
+# Link: https://cambridge-airbnb-explorer-cs230.streamlit.app/
+# Files: I placed the app.py the data folder with airbnb_camb_listings.csv inside it and a requirements txt
+# in a GitHub repository. The dependencies were put into the requirements txt it lists streamlit and pandas 
+# since the other requirement are installed alongside Streamlit. The issue I had was that the deploy button 
+# was not working in the app website at first, and to fix this I had to go into share.streamlit.io and 
+# connect my GitHub account with Streamlit, I also had a problem where I was running the copy of app.py
+# outside of the GitHub folder so it wasn't connecting the app.
+
 import streamlit as st
 import pandas as pd
 import altair as alt
 import pydeck as pdk
 
+
+
+# ========================================================================================================
+# Settings: Price Tiers for the map
+# ========================================================================================================
+
+#[DICT_DRIVEN] REVISE - replaced the AI's hard coded color setup that used if/elif with a dictionary that
+# works with the map dots colors and the legend. Previously the AI wrote the same color
+# function in two place, and if changed it would need to change in both places or there would be color
+# mismatching. This dictionary can be read by both the dots and the legend, so they will always match.
+# Original AI code (replaced):
+# def price_color(price):
+#     if price < 200:
+#         return [255, 180, 180, 200]
+#     elif price < 350:
+#         return [255, 90, 95, 200]
+#     else:
+#         return [150, 20, 30, 200]
+# st.markdown("<span style='color:#FFB4B4'>⬤</span> Under $200 &nbsp; "
+#             "<span style='color:#FF5A5F'>⬤</span> $200–$349 &nbsp; "
+#             "<span style='color:#96141E'>⬤</span> $350+ &nbsp; "
+#             "· Bigger dot = more reviews", unsafe_allow_html=True)
+
+PRICE_TIERS = {
+    "Under $200": {"max": 200, "rgba": [255, 180, 180, 200], "hex": "#FFB4B4"},
+    "$200–$349": {"max": 350, "rgba": [255, 90, 95, 200], "hex": "#FF5A5F"},
+    "$350+": {"max": float("inf"), "rgba": [150, 20, 30, 200], "hex": "#96141E"},
+}
+
+def price_color(price):
+    # Check the tiers in order (cheapest first) and return the first match
+    for tier in PRICE_TIERS.values():
+        if price < tier["max"]:
+            return tier["rgba"]
+
 # ========================================================================================================
 # Data Cleaning Functions
 # ========================================================================================================
+
+#[STR_CLEAN] Identify & Explain - these two functions are here to clean the messy "license" and "name"
+# text columns provided by the data .csv. The clean_license(): function uses .strip() to remove extra
+# spaces and upper() makes all the strings match each other, so case different strings will be treated the
+# same, it will also check for blank cells and return in their places a warning, and anything else that is
+# not relevant (strings that doesn't contain "STR") will become "Other ID". The clean_name() function
+# uses replace() to remove quote marks, then split() to break the text on any spaces and " ".join puts 
+# them back with only a single space. Ex: "Str-001" -> "STR-001" -> "City STR license" | "Small   Table"
+# Small   Table -> ['Small', 'Table'] -> Small Table
 
 def clean_license(value):
     # Blank cells become "No license listed"
@@ -30,17 +84,25 @@ def clean_license(value):
         return "City STR license"
     return "Other ID"
 
-
 def clean_name(value):
     # Remove quote marks, then split and join to fix extra spaces
     text = str(value).replace('"', '').strip()
     return " ".join(text.split())
 
-
 # ========================================================================================================
 # Load and clean the data
 # ========================================================================================================
-df = pd.read_csv("data/airbnb_camb_listings.csv")
+#[INPUT_CHECK] Augment - added a try and except when loading the data, on top of the AI's if check for
+# user inputs. Now if the CSV is missing the program will print an error message instead of crashing into
+# a long crash log. There are also input checks in Q1 if no neighborhoods are picked a chart will not show
+# and show an error message, Q2 having the same price range ($400 - $400) will throw an error message, and
+# Q3 will show an alert if the neighborhood has less than 5 listing for a room type.
+try:
+    df = pd.read_csv("data/airbnb_camb_listings.csv")
+except FileNotFoundError:
+    st.error("Couldn't find data/airbnb_camb_listings.csv. Make sure the "
+             "data folder is in the same folder as app.py.")
+    st.stop()
 
 # Clean the data
 df["license_status"] = df["license"].apply(clean_license)
@@ -209,11 +271,12 @@ elif page == "2. Map of listings":
             st.pydeck_chart(pdk.Deck(layers=[layer], initial_view_state=view,
                                      tooltip=tooltip, map_style=None))
 
-            # Legend for dot colors and sizes
-            st.markdown("<span style='color:#FFB4B4'>⬤</span> Under $200 &nbsp; "
-                        "<span style='color:#FF5A5F'>⬤</span> $200–$349 &nbsp; "
-                        "<span style='color:#96141E'>⬤</span> $350+ &nbsp; "
-                        "· Bigger dot = more reviews", unsafe_allow_html=True)
+            # Legend built from PRICE_TIERS, so it always matches the dot colors
+            legend = " &nbsp; ".join(
+                f"<span style='color:{tier['hex']}'>⬤</span> {label}"
+                for label, tier in PRICE_TIERS.items())
+            st.markdown(legend + " &nbsp; · Bigger dot = more reviews",
+                        unsafe_allow_html=True)
 
             st.caption("Hover over a dot to see the listing. Lots of dots close "
                        "together means more competition. A few listings cost "
@@ -229,7 +292,7 @@ elif page == "3. Revenue estimate":
     # ---- User Inputs ----
     rev_hood = st.selectbox("Neighborhood", sorted(df_priced["neighbourhood"].unique()))
     # Kept a range of 10% TO 95% since 0% would be always $0 and $100 would be unrealistic
-    occupancy = st.slider("Percent of nights booked", 10, 95, 60, step=5)  # CHANGED: 0-100 -> 10-95
+    occupancy = st.slider("Percent of nights booked", 10, 95, 60, step=5)
     # Investor's yearly costs (mortgage, taxes, condo fees, cleaning)
     costs = st.number_input("Your yearly costs ($)", min_value=0,
                             max_value=300000, value=60000, step=5000)
@@ -258,6 +321,13 @@ elif page == "3. Revenue estimate":
         # Match each line to a color and a line style
         series_names = list(lines_df["Series"].unique())
         palette = {"Entire home/apt": "#FF5A5F", "Private room": "#00A699"}
+        
+        #[LIST_COMP] Identify & Explain - These two list comprehensions give every line in
+        # the chart it own color and line style, and in the order of the series_names series_colors:
+        # name.split(" (")[0] cuts the label down to the room type, then palette.get() look up its
+        # color whatever falls outside the palette it gets the gray. the series_dashes sets the cost
+        # line as a dashed line. Ex. "Private room (average $200/night)" -> "Private Room" -> "#00A699"
+        
         series_colors = [palette.get(name.split(" (")[0], "#808495") for name in series_names]
         series_dashes = [[6, 4] if name == cost_series else [1, 0] for name in series_names]
         # ----- Draw the chart: lines + arker at chosen % + dots -----
@@ -313,4 +383,4 @@ elif page == "3. Revenue estimate":
         st.caption("Estimate = median nightly price x 365 x percent booked. "
                    "Break-even = your costs ÷ (median price x 365). It ignores "
                    "cleaning fees, Airbnb's host fee and seasonal price changes, "
-                   "so treat it as gross revenue.")  # CHANGED: mortgage now comes from your costs input
+                   "so treat it as gross revenue.") 
