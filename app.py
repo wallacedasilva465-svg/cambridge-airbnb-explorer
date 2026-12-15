@@ -230,15 +230,6 @@ elif page == "2. Map of listings":
         else:
             map_df["price_label"] = map_df["price"].apply(lambda p: f"${p:,.0f}")
 
-            # color each listing by price tier (light = cheaper, dark = pricier)
-            def price_color(price):
-                if price < 200:
-                    return [255, 180, 180, 200]
-                elif price < 350:
-                    return [255, 90, 95, 200]
-                else:
-                    return [150, 20, 30, 200]
-
             map_df["color"] = map_df["price"].apply(price_color)
             # bigger dot = more reviews, capped at 200 so a few listings don't take over
             map_df["radius"] = 25 + map_df["number_of_reviews"].clip(upper=200) * 0.4
